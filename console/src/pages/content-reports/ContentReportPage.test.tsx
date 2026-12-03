@@ -37,11 +37,18 @@ const detail: ContentReportDetail = {
   other_reports: [{ ...base, id: '11', reason: 'spam', note: null, reporter: { id: '3', username: 'second', display_name: 'Second' } }],
 };
 
-const setup = (get: () => Promise<ContentReportDetail>) => {
+const setup = (get: () => Promise<ContentReportDetail>, channelHref?: (id: string) => string) => {
   const api = { get: vi.fn(get), remove: vi.fn(async () => ({ already_removed: false })), dismiss: vi.fn(async () => undefined) };
   render(
     <MemoryRouter>
-      <ContentReportPage id="10" api={api} accountHref={(id) => `/users/${id}`} reportHref={(id) => `/content-reports/${id}`} listHref="/content-reports" />
+      <ContentReportPage
+        id="10"
+        api={api}
+        accountHref={(id) => `/users/${id}`}
+        reportHref={(id) => `/content-reports/${id}`}
+        listHref="/content-reports"
+        channelHref={channelHref}
+      />
     </MemoryRouter>,
   );
   return { api, user: userEvent.setup() };
@@ -150,6 +157,11 @@ describe('ContentReportPage', () => {
     expect(await screen.findByText('Send us your card')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove message' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'No violation' })).toBeInTheDocument();
+  });
+
+  it('links a report in a group to the channel actions', async () => {
+    setup(async () => detail, (id) => `/channels/${id}`);
+    expect(await screen.findByRole('link', { name: 'Channel actions' })).toHaveAttribute('href', '/channels/70');
   });
 
   it('shows a decided report without actions except removal after no violation', async () => {

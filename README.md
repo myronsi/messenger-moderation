@@ -16,9 +16,10 @@ planning folder), section 0 "Architecture v2".
 | `internal/appdb` | Read-only connection to the Messenger database (`appdbtest` holds the copy of the Messenger tables the tests use) |
 | `internal/review` | Review queue, account page and account search; every call writes a data-access row to the audit log |
 | `internal/httpserver` | HTTP API under `/api`, security headers, same-origin check for changes, console files with SPA fallback; `RequireStaff` and `RequireAdmin` for new routes |
-| `internal/messenger` | Client for messenger-back's internal API (`/internal/v1`): set status, dismiss reports, hide or unhide packs, delete accounts, pack images |
+| `internal/messenger` | Client for messenger-back's internal API (`/internal/v1`): set status, dismiss reports, hide or unhide packs, delete accounts, pack images, channel actions and the tag blocklist |
 | `internal/decisions` | Staff actions with a guideline rule and a text for the user, each audited with before and after; cases list and confirm or reverse; pack pages |
 | `internal/content` | Reported messages and groups: list (one row per reported item), the report page with the copy taken at report time, remove a message through Messenger's internal API, close without action; every view and decision audited |
+| `internal/channels` | Staff actions on whole channels through Messenger's internal API (suspend, remove or allow the public name, 18+ mark, remove topics) and the tag blocklist; every view and change audited |
 | `internal/cases` | Cases with a 72-hour deadline, opened by a watcher every minute for automatic restricted or suspended levels, packs hidden after reports (last 30 days) and users' requests for a review by a person |
 | `internal/notices` | Notices of illegal content that arrived by email: entered by staff as cases, decided with an outcome, and the decision emailed to the notifier when they gave an address |
 | `internal/status` | Status checks every minute, incidents after 3 failures, monitoring gaps, email alerts, `/status.json` (public) and `/api/status` (admins), daily uptime |
@@ -76,6 +77,19 @@ All routes need a staff session (cookie `mod_session`); moderators and admins ma
 | `POST /api/content-reports/{id}/dismiss` | `{note?}`: closes the item without action; nobody in Messenger is told | `content_report.dismissed`, target `content_report` |
 
 Staff decisions arrive with M2; until then no account counts as reviewed.
+
+### Channels
+
+Channels are looked up by chat ID (from a content report); the read-only Messenger connection cannot read chat names.
+These routes need messenger-back with `/internal/v1/channels` (contract 2.1.0-alpha.64).
+
+| Route | What | Audit action |
+|---|---|---|
+| `GET /api/channels/{id}` | The channel (name, public name, category, tags, 18+ marks, suspension, public name lock) and its staff actions | `channel.viewed`, target `chat` |
+| `POST /api/channels/{id}/actions` | `{action, reason_code, reason_text?, category?, tags?}`. `action`: `suspend`, `unsuspend`, `remove_public_name`, `unlock_public_name`, `mark_sensitive`, `unmark_sensitive`, `remove_topics` (needs `category: true` or up to 5 `tags`). Answers `{channel, changed}` | `channel.<action>`, target `chat`, with the channel after the change |
+| `GET /api/channel-tags/blocked` | `{tags}`: blocked tags with who blocked them and when | none |
+| `PUT /api/channel-tags/blocked/{tag}` | Blocks the tag and removes it from every channel; answers `{tag, removed_from_channels}` | `channel_tag.blocked` |
+| `DELETE /api/channel-tags/blocked/{tag}` | Allows the tag again; answers `{removed}` | `channel_tag.unblocked` |
 
 ### Cases, review requests and notices
 

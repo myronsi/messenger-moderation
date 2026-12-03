@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -132,6 +133,90 @@ func (c *Client) PackImage(ctx context.Context, attachmentID string) (*http.Resp
 		return nil, failure(resp)
 	}
 	return resp, nil
+}
+
+type Channel struct {
+	ChatID           string     `json:"chat_id"`
+	Name             *string    `json:"name"`
+	PublicName       *string    `json:"public_name"`
+	Category         *string    `json:"category"`
+	Tags             []string   `json:"tags"`
+	Sensitive        bool       `json:"sensitive"`
+	SensitiveByStaff bool       `json:"sensitive_by_staff"`
+	SuspendedAt      *time.Time `json:"suspended_at"`
+	PublicNameLocked bool       `json:"public_name_locked"`
+}
+
+type ChannelAction struct {
+	ID         string    `json:"id"`
+	Action     string    `json:"action"`
+	ReasonCode string    `json:"reason_code"`
+	ReasonText string    `json:"reason_text"`
+	Detail     string    `json:"detail"`
+	StaffRef   *string   `json:"staff_ref"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type ChannelView struct {
+	Channel Channel         `json:"channel"`
+	Actions []ChannelAction `json:"actions"`
+}
+
+type ChannelActionRequest struct {
+	Action     string   `json:"action"`
+	ReasonCode string   `json:"reason_code"`
+	ReasonText string   `json:"reason_text"`
+	StaffRef   string   `json:"staff_ref,omitempty"`
+	Category   bool     `json:"category,omitempty"`
+	Tags       []string `json:"tags,omitempty"`
+}
+
+type ChannelChange struct {
+	Channel Channel `json:"channel"`
+	Changed bool    `json:"changed"`
+}
+
+type BlockedTag struct {
+	Tag       string    `json:"tag"`
+	StaffRef  *string   `json:"staff_ref"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+func (c *Client) Channel(ctx context.Context, chatID int64) (ChannelView, error) {
+	var out ChannelView
+	err := c.do(ctx, http.MethodGet, "/channels/"+id(chatID), nil, &out)
+	return out, err
+}
+
+func (c *Client) ActOnChannel(ctx context.Context, chatID int64, req ChannelActionRequest) (ChannelChange, error) {
+	var out ChannelChange
+	err := c.do(ctx, http.MethodPost, "/channels/"+id(chatID)+"/actions", req, &out)
+	return out, err
+}
+
+func (c *Client) TagBlocklist(ctx context.Context) ([]BlockedTag, error) {
+	var out struct {
+		Items []BlockedTag `json:"items"`
+	}
+	err := c.do(ctx, http.MethodGet, "/channel-tag-blocklist", nil, &out)
+	return out.Items, err
+}
+
+func (c *Client) BlockTag(ctx context.Context, tag, staffRef string) (string, int64, error) {
+	var out struct {
+		Tag     string `json:"tag"`
+		Removed int64  `json:"removed_from_channels"`
+	}
+	err := c.do(ctx, http.MethodPut, "/channel-tag-blocklist/"+url.PathEscape(tag), map[string]string{"staff_ref": staffRef}, &out)
+	return out.Tag, out.Removed, err
+}
+
+func (c *Client) UnblockTag(ctx context.Context, tag string) (bool, error) {
+	var out struct {
+		Removed bool `json:"removed"`
+	}
+	err := c.do(ctx, http.MethodDelete, "/channel-tag-blocklist/"+url.PathEscape(tag), nil, &out)
+	return out.Removed, err
 }
 
 func (c *Client) send(ctx context.Context, method, path string, body any) (*http.Response, error) {
