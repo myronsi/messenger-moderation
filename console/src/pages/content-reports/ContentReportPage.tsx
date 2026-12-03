@@ -19,6 +19,7 @@ export interface ContentReportPageProps {
   accountHref: (id: string) => string;
   reportHref: (id: string) => string;
   listHref: string;
+  channelHref?: (id: string) => string;
 }
 
 interface ReportLineProps {
@@ -54,7 +55,7 @@ function ReportLine({ report, accountHref, reportHref }: ReportLineProps) {
   );
 }
 
-export function ContentReportPage({ id, api = contentApi, accountHref, reportHref, listHref }: ContentReportPageProps) {
+export function ContentReportPage({ id, api = contentApi, accountHref, reportHref, listHref, channelHref }: ContentReportPageProps) {
   const [load, setLoad] = useState<Load<ContentReportDetail>>({ state: 'loading' });
   const [attempt, setAttempt] = useState(0);
   const [acting, setActing] = useState<null | 'remove' | 'dismiss'>(null);
@@ -130,6 +131,11 @@ export function ContentReportPage({ id, api = contentApi, accountHref, reportHre
               </p>
             </div>
             <div className="flex flex-col gap-2 sm:items-end">
+              {channelHref && load.value.copy.chat.type === 'group' && (
+                <Link to={channelHref(load.value.chat_id)} className="text-sm hover:underline">
+                  Channel actions
+                </Link>
+              )}
               {load.value.kind === 'message' && load.value.decision?.action !== 'removed' && (
                 <Button variant="destructive" onClick={() => setActing('remove')}>
                   <Trash2 aria-hidden />

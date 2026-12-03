@@ -21,6 +21,7 @@ import (
 	"github.com/myronsi/messenger-moderation/console"
 	"github.com/myronsi/messenger-moderation/internal/appdb"
 	"github.com/myronsi/messenger-moderation/internal/cases"
+	"github.com/myronsi/messenger-moderation/internal/channels"
 	"github.com/myronsi/messenger-moderation/internal/config"
 	"github.com/myronsi/messenger-moderation/internal/content"
 	"github.com/myronsi/messenger-moderation/internal/db"
@@ -112,6 +113,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 	messengerClient := messenger.New(cfg.Messenger.InternalURL, cfg.Messenger.InternalToken, nil)
 	decisionSvc := decisions.NewService(pool, appPool, messengerClient, caseStore, log)
 	contentSvc := content.NewService(pool, appPool, messengerClient, log)
+	channelSvc := channels.NewService(pool, messengerClient, log)
 	reviewSvc := review.NewService(reviewStore, pool, decisionSvc.Reviews)
 	noticeSvc := notices.NewService(pool, appPool, noticeMailer(cfg), log)
 	if !noticeSvc.MailEnabled() {
@@ -136,6 +138,7 @@ func serve(cfg config.Config, log *slog.Logger) error {
 			review.Register(mux, s, reviewSvc, log)
 			decisions.Register(mux, s, decisionSvc, log)
 			content.Register(mux, s, contentSvc, log)
+			channels.Register(mux, s, channelSvc, log)
 			notices.Register(mux, s, noticeSvc, log)
 			statsHandlers.Register(mux, s)
 		},

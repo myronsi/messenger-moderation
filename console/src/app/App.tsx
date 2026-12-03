@@ -4,6 +4,7 @@ import { ThemeProvider } from 'next-themes';
 import { Loader2 } from 'lucide-react';
 import { AccountPage } from '@/pages/account';
 import { CasesRoute } from '@/pages/cases';
+import { ChannelRoute, ChannelsRoute } from '@/pages/channels';
 import { ContentReportRoute, ContentReportsRoute } from '@/pages/content-reports';
 import { LoginPage } from '@/pages/login';
 import { PackRoute, PacksRoute } from '@/pages/packs';
@@ -67,6 +68,8 @@ const App = () => {
             <Route path="/cases" element={<CasesRoute />} />
             <Route path="/content-reports" element={<ContentReportsRoute />} />
             <Route path="/content-reports/:id" element={<ContentReportRoute />} />
+            <Route path="/channels" element={<ChannelsRoute />} />
+            <Route path="/channels/:id" element={<ChannelRoute />} />
             <Route path="/packs" element={<PacksRoute />} />
             <Route path="/packs/:kind/:id" element={<PackRoute />} />
             <Route path="/statistics" element={<Suspense fallback={<PageLoading />}><StatisticsPage /></Suspense>} />

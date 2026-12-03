@@ -11,3 +11,7 @@ export const packPath = (kind: string, id: string) => `/packs/${encodeURICompone
 export const CONTENT_REPORTS_PATH = '/content-reports';
 
 export const contentReportPath = (id: string) => `/content-reports/${encodeURIComponent(id)}`;
+
+export const CHANNELS_PATH = '/channels';
+
+export const channelPath = (id: string) => `/channels/${encodeURIComponent(id)}`;
