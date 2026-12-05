@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart3, MapPin, Paperclip, UserRound } from 'lucide-react';
+import { BarChart3, Lock, MapPin, Paperclip, ShieldCheck, UserRound } from 'lucide-react';
 import type { ContentCopy, CopiedContact, CopiedLocation, CopiedMessage, CopiedPoll } from '@/shared/api/content';
 import { formatDateTime } from '@/shared/lib/time';
 
@@ -105,6 +105,18 @@ function MessageRow({ message, accountHref }: { message: CopiedMessage; accountH
         <span>{formatDateTime(message.sent_at)}</span>
         {message.edited_at && <span>edited</span>}
         {message.reported && <span className="font-semibold uppercase tracking-wide text-destructive">Reported</span>}
+        {message.encrypted && (
+          <span className="inline-flex items-center gap-1">
+            <Lock aria-hidden className="size-3" />
+            Encrypted
+          </span>
+        )}
+        {message.encrypted && message.verified && (
+          <span className="inline-flex items-center gap-1 font-medium text-foreground">
+            <ShieldCheck aria-hidden className="size-3" />
+            Verified text
+          </span>
+        )}
       </div>
       {message.forwarded_from_name && <p className="mt-1 text-xs italic">Forwarded from {message.forwarded_from_name}</p>}
       {message.poll && <PollView poll={message.poll} />}
@@ -123,7 +135,11 @@ function MessageRow({ message, accountHref }: { message: CopiedMessage; accountH
           ))}
         </ul>
       )}
-      {!structured && !message.text && message.files.length === 0 && <p className="mt-1 text-xs italic">No text ({message.type})</p>}
+      {!structured && !message.text && message.files.length === 0 && (
+        <p className="mt-1 text-xs italic">
+          {message.encrypted ? 'Encrypted: the reporter did not send this text' : `No text (${message.type})`}
+        </p>
+      )}
     </li>
   );
 }

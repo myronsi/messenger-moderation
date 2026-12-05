@@ -75,6 +75,8 @@ export interface CopiedMessage {
   sent_at: string;
   edited_at?: string | null;
   reported: boolean;
+  encrypted?: boolean;
+  verified?: boolean;
   poll?: CopiedPoll | null;
   location?: CopiedLocation | null;
   contact?: CopiedContact | null;

@@ -125,6 +125,32 @@ describe('ContentReportPage', () => {
     expect(screen.getByText('📊 Copy from an older version')).toBeInTheDocument();
   });
 
+  it('marks encrypted messages and the text the server verified', async () => {
+    const message = { sender_id: '2', sender_name: 'Spammer', type: 'text', files: [], sent_at: '2026-12-05T10:00:00Z', reported: false };
+    setup(async () => ({
+      ...detail,
+      copy: {
+        chat: { id: '70', type: 'direct', title: null },
+        messages: [
+          { ...message, id: '910', text: 'Buy pills here', reported: true, encrypted: true, verified: true },
+          { ...message, id: '911', text: null, encrypted: true },
+          { ...message, id: '912', text: 'Plain hello' },
+        ],
+      },
+    }));
+
+    const reported = await screen.findByTestId('reported-message');
+    expect(reported).toHaveTextContent('Buy pills here');
+    expect(reported).toHaveTextContent('Encrypted');
+    expect(reported).toHaveTextContent('Verified text');
+    const [unverified, plain] = screen.getAllByTestId('context-message');
+    expect(unverified).toHaveTextContent('Encrypted: the reporter did not send this text');
+    expect(unverified).not.toHaveTextContent('Verified text');
+    expect(unverified).not.toHaveTextContent('No text');
+    expect(plain).toHaveTextContent('Plain hello');
+    expect(plain).not.toHaveTextContent('Encrypted');
+  });
+
   it('removes the message with a rule and a text for the sender', async () => {
     const { api, user } = setup(async () => detail);
     await user.click(await screen.findByRole('button', { name: 'Remove message' }));

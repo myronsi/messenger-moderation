@@ -89,10 +89,12 @@ type copyShape struct {
 }
 
 type copiedMessage struct {
-	Text     *string  `json:"text"`
-	Files    []string `json:"files"`
-	Reported bool     `json:"reported"`
-	Poll     *struct {
+	Text      *string  `json:"text"`
+	Files     []string `json:"files"`
+	Reported  bool     `json:"reported"`
+	Encrypted bool     `json:"encrypted"`
+	Verified  bool     `json:"verified"`
+	Poll      *struct {
 		Question string `json:"question"`
 	} `json:"poll"`
 	Location *struct {
@@ -114,6 +116,9 @@ func (m copiedMessage) summary() string {
 	}
 	if m.Text != nil && *m.Text != "" {
 		return *m.Text
+	}
+	if m.Encrypted && len(m.Files) == 0 {
+		return "🔒 Encrypted message"
 	}
 	return strings.Join(m.Files, ", ")
 }
