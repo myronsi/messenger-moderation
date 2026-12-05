@@ -18,6 +18,7 @@ var (
 	ErrNotConfigured = errors.New("the Messenger internal API is not configured")
 	ErrNotFound      = errors.New("not found in Messenger")
 	ErrForbidden     = errors.New("messenger refused the action")
+	ErrNotVerified   = errors.New("the reported file is not verified")
 )
 
 type FieldError struct {
@@ -135,6 +136,50 @@ func (c *Client) PackImage(ctx context.Context, attachmentID string) (*http.Resp
 	return resp, nil
 }
 
+type ReportFile struct {
+	N            int        `json:"n"`
+	AttachmentID string     `json:"attachment_id"`
+	Kind         string     `json:"kind"`
+	Filename     string     `json:"filename"`
+	ContentType  string     `json:"content_type"`
+	Size         int64      `json:"size"`
+	State        string     `json:"state"`
+	CheckedAt    *time.Time `json:"checked_at"`
+}
+
+func reportFiles(reportID int64) string { return "/content-reports/" + id(reportID) + "/files" }
+
+func (c *Client) ReportFiles(ctx context.Context, reportID int64) ([]ReportFile, error) {
+	var out struct {
+		Files []ReportFile `json:"files"`
+	}
+	err := c.do(ctx, http.MethodGet, reportFiles(reportID), nil, &out)
+	return out.Files, err
+}
+
+func (c *Client) ReportFile(ctx context.Context, reportID int64, n int) (*http.Response, error) {
+	resp, err := c.stream(ctx, reportFiles(reportID)+"/"+strconv.Itoa(n))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusOK {
+		return resp, nil
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusConflict {
+		return nil, ErrNotVerified
+	}
+	return nil, failure(resp)
+}
+
+func (c *Client) ReleaseReportFiles(ctx context.Context, reportID int64) (int64, error) {
+	var out struct {
+		Released int64 `json:"released"`
+	}
+	err := c.do(ctx, http.MethodDelete, reportFiles(reportID), nil, &out)
+	return out.Released, err
+}
+
 type Channel struct {
 	ChatID           string     `json:"chat_id"`
 	Name             *string    `json:"name"`
@@ -217,6 +262,24 @@ func (c *Client) UnblockTag(ctx context.Context, tag string) (bool, error) {
 	}
 	err := c.do(ctx, http.MethodDelete, "/channel-tag-blocklist/"+url.PathEscape(tag), nil, &out)
 	return out.Removed, err
+}
+
+func (c *Client) stream(ctx context.Context, path string) (*http.Response, error) {
+	if c == nil || c.base == "" {
+		return nil, ErrNotConfigured
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/internal/v1"+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	streaming := *c.http
+	streaming.Timeout = 0
+	resp, err := streaming.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("messenger GET %s: %w", path, err)
+	}
+	return resp, nil
 }
 
 func (c *Client) send(ctx context.Context, method, path string, body any) (*http.Response, error) {

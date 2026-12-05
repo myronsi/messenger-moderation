@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { ApiError } from '@/shared/api/client';
-import type { ContentReportDetail, ContentReportSummary } from '@/shared/api/content';
+import type { ContentReportDetail, ContentReportSummary, ReportFile } from '@/shared/api/content';
 import { ContentReportPage } from './ContentReportPage';
 import { ContentReportsPage } from './ContentReportsPage';
 
@@ -219,5 +219,79 @@ describe('ContentReportsPage', () => {
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Decided' }));
     expect(await screen.findByText('No decided content reports.')).toBeInTheDocument();
     expect(api.list).toHaveBeenLastCalledWith('decided');
+  });
+});
+
+describe('ContentReportPage reported files', () => {
+  const encrypted: ContentReportDetail = {
+    ...detail,
+    copy: {
+      chat: { id: '70', type: 'direct' },
+      messages: [
+        { id: '900', sender_id: '2', sender_name: 'Spammer', type: 'file', text: 'buy now', files: ['pills.png', 'list.svg'], sent_at: '2026-11-19T10:01:00Z', reported: true, encrypted: true, verified: true },
+      ],
+    },
+  };
+  const file = (n: number, overrides: Partial<ReportFile>): ReportFile => ({
+    n,
+    attachment_id: `a${n}`,
+    kind: 'image',
+    filename: 'pills.png',
+    content_type: 'image/png',
+    size: 2048,
+    state: 'verified',
+    checked_at: '2026-11-19T10:06:00Z',
+    ...overrides,
+  });
+
+  it('hides verified media until Show, offers other types as downloads and marks unverified files', async () => {
+    const { user } = setup(async () => ({
+      ...encrypted,
+      files: [
+        file(0, {}),
+        file(1, { kind: 'file', filename: 'list.svg', content_type: 'image/svg+xml' }),
+        file(2, { filename: 'swapped.png', state: 'failed' }),
+        file(3, { kind: 'video', filename: '', content_type: 'video/mp4', state: 'checking' }),
+      ],
+    }));
+    const cards = await screen.findAllByTestId('report-file');
+    expect(cards).toHaveLength(4);
+    expect(within(cards[0]).getByTestId('hidden-file')).toBeInTheDocument();
+    expect(within(cards[0]).queryByRole('img')).not.toBeInTheDocument();
+    expect(cards[0]).toHaveTextContent('Photo · 2 KB');
+    await user.click(within(cards[0]).getByRole('button', { name: 'Show' }));
+    expect(within(cards[0]).getByRole('img', { name: 'pills.png' })).toHaveAttribute('src', '/api/content-reports/10/files/0');
+    await user.click(within(cards[0]).getByRole('button', { name: 'Hide' }));
+    expect(within(cards[0]).queryByRole('img')).not.toBeInTheDocument();
+
+    const download = within(cards[1]).getByRole('link', { name: /Download/ });
+    expect(download).toHaveAttribute('href', '/api/content-reports/10/files/1');
+    expect(download).toHaveAttribute('download', 'list.svg');
+    expect(within(cards[1]).queryByRole('button', { name: 'Show' })).not.toBeInTheDocument();
+
+    expect(cards[2]).toHaveTextContent('Could not be verified');
+    expect(within(cards[2]).queryByRole('button')).not.toBeInTheDocument();
+    expect(within(cards[2]).queryByRole('link')).not.toBeInTheDocument();
+
+    expect(cards[3]).toHaveTextContent('Unnamed file');
+    expect(within(cards[3]).getByRole('status')).toHaveTextContent('Checking that the file matches');
+    expect(within(cards[3]).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('says when the files could not be loaded or were released after the decision', async () => {
+    setup(async () => ({ ...encrypted, files: [], files_unavailable: true }));
+    expect(await screen.findByText(/could not be loaded from Messenger/)).toBeInTheDocument();
+  });
+
+  it('says the files were released once the report is decided', async () => {
+    const decision = { action: 'no_violation' as const, staff_id: '5', staff_username: 'helper', reason_code: null, reason_text: null, decided_at: '2026-11-19T11:00:00Z' };
+    setup(async () => ({ ...encrypted, decision, files: [] }));
+    expect(await screen.findByText(/released after the decision/)).toBeInTheDocument();
+  });
+
+  it('shows no file section for a plain report', async () => {
+    setup(async () => ({ ...detail, files: [] }));
+    await screen.findByRole('heading', { name: 'Illegal content' });
+    expect(screen.queryByRole('heading', { name: 'Reported files' })).not.toBeInTheDocument();
   });
 });

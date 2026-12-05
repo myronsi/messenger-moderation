@@ -117,3 +117,60 @@ func TestRemoveMessage(t *testing.T) {
 		t.Fatalf("a 422 is a field error: %v", err)
 	}
 }
+
+func TestReportFiles(t *testing.T) {
+	var released bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /internal/v1/content-reports/10/files":
+			_, _ = w.Write([]byte(`{"files":[{"n":0,"attachment_id":"a0","kind":"image","filename":"x.png","content_type":"image/png","size":3,"state":"verified","checked_at":null}]}`))
+		case "GET /internal/v1/content-reports/10/files/0":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write([]byte("png"))
+		case "GET /internal/v1/content-reports/10/files/1":
+			w.WriteHeader(http.StatusConflict)
+			_, _ = w.Write([]byte(`{"error":"not_verified"}`))
+		case "DELETE /internal/v1/content-reports/10/files":
+			released = true
+			_, _ = w.Write([]byte(`{"released":1}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c := messenger.New(srv.URL, "secret", nil)
+	ctx := context.Background()
+	files, err := c.ReportFiles(ctx, 10)
+	if err != nil || len(files) != 1 || files[0].State != "verified" || files[0].ContentType != "image/png" {
+		t.Fatalf("files %+v %v", files, err)
+	}
+	resp, err := c.ReportFile(ctx, 10, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if string(body) != "png" {
+		t.Fatalf("body %q", body)
+	}
+	unverified, err := c.ReportFile(ctx, 10, 1)
+	if unverified != nil {
+		_ = unverified.Body.Close()
+	}
+	if !errors.Is(err, messenger.ErrNotVerified) {
+		t.Fatalf("unverified: %v", err)
+	}
+	if _, err := c.ReportFiles(ctx, 11); !errors.Is(err, messenger.ErrNotFound) {
+		t.Fatalf("unknown report: %v", err)
+	}
+	if n, err := c.ReleaseReportFiles(ctx, 10); err != nil || n != 1 || !released {
+		t.Fatalf("release %d %v", n, err)
+	}
+	unconfigured, err := messenger.New("", "", nil).ReportFile(ctx, 10, 0)
+	if unconfigured != nil {
+		_ = unconfigured.Body.Close()
+	}
+	if !errors.Is(err, messenger.ErrNotConfigured) {
+		t.Fatalf("not configured: %v", err)
+	}
+}

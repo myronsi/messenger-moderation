@@ -5,10 +5,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/myronsi/messenger-moderation/internal/httpserver"
+	"github.com/myronsi/messenger-moderation/internal/messenger"
 	"github.com/myronsi/messenger-moderation/internal/staff"
 )
 
@@ -26,7 +29,70 @@ func Register(mux *http.ServeMux, s *httpserver.Server, svc *Service, log *slog.
 	mux.Handle("GET /api/content-reports/{id}", s.RequireStaff(http.HandlerFunc(h.get)))
 	mux.Handle("POST /api/content-reports/{id}/remove", s.RequireStaff(http.HandlerFunc(h.remove)))
 	mux.Handle("POST /api/content-reports/{id}/dismiss", s.RequireStaff(http.HandlerFunc(h.dismiss)))
+	mux.Handle("GET /api/content-reports/{id}/files/{n}", s.RequireStaff(http.HandlerFunc(h.file)))
 }
+
+var inlineTypes = map[string]bool{
+	"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true, "image/avif": true,
+	"video/mp4": true, "video/webm": true, "video/quicktime": true,
+	"audio/mpeg": true, "audio/ogg": true, "audio/mp4": true, "audio/aac": true, "audio/webm": true,
+	"audio/wav": true, "audio/x-wav": true, "audio/flac": true,
+}
+
+const fileCSP = "sandbox; default-src 'none'"
+
+func fileHeaders(h http.Header, f messenger.ReportFile, upstream string) {
+	base, _, _ := mime.ParseMediaType(upstream)
+	ctype, disposition := base, "inline"
+	if !inlineTypes[base] || base != f.ContentType {
+		ctype, disposition = "application/octet-stream", "attachment"
+	}
+	name := f.Filename
+	if name == "" {
+		name = "file"
+	}
+	if d := mime.FormatMediaType(disposition, map[string]string{"filename": name}); d != "" {
+		disposition = d
+	}
+	h.Set("Content-Type", ctype)
+	h.Set("Content-Disposition", disposition)
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", fileCSP)
+}
+
+func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	n, err := strconv.Atoi(r.PathValue("n"))
+	if err != nil {
+		httpserver.WriteError(w, http.StatusNotFound, "not_found", "no file with this number")
+		return
+	}
+	opened, err := h.svc.OpenFile(r.Context(), current(r), id, n)
+	if errors.Is(err, ErrNotVerified) {
+		httpserver.WriteError(w, http.StatusConflict, "not_verified", "the file could not be verified and is not shown")
+		return
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	defer func() { _ = opened.Resp.Body.Close() }()
+	fileHeaders(w.Header(), opened.File, opened.Resp.Header.Get("Content-Type"))
+	if n := opened.Resp.Header.Get("Content-Length"); n != "" {
+		w.Header().Set("Content-Length", n)
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fileWriteTime))
+	w.WriteHeader(http.StatusOK)
+	if _, err := io.Copy(w, opened.Resp.Body); err != nil {
+		h.log.WarnContext(r.Context(), "reported file stream stopped", "report_id", id, "n", n, "error", err)
+	}
+}
+
+const fileWriteTime = 10 * time.Minute
 
 func current(r *http.Request) staff.Staff {
 	st, _ := httpserver.StaffFrom(r.Context())
