@@ -97,9 +97,24 @@ export interface ContentCopy {
   group?: CopiedGroup;
 }
 
+export type ReportFileState = 'checking' | 'verified' | 'failed';
+
+export interface ReportFile {
+  n: number;
+  attachment_id: string;
+  kind: string;
+  filename: string;
+  content_type: string;
+  size: number;
+  state: ReportFileState;
+  checked_at: string | null;
+}
+
 export interface ContentReportDetail extends ContentReportSummary {
   copy: ContentCopy;
   other_reports: ContentReportSummary[];
+  files?: ReportFile[];
+  files_unavailable?: boolean;
 }
 
 export interface RemovalResult {
@@ -107,6 +122,8 @@ export interface RemovalResult {
 }
 
 const report = (id: string) => `/api/content-reports/${encodeURIComponent(id)}`;
+
+export const reportFileUrl = (id: string, n: number) => `${report(id)}/files/${n}`;
 
 export interface ContentApi {
   list(state: 'open' | 'decided'): Promise<ContentReportSummary[]>;

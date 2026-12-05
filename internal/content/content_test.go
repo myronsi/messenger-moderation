@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,8 +33,37 @@ type removal struct {
 }
 
 type fakeRemover struct {
-	calls []removal
-	err   error
+	calls    []removal
+	err      error
+	files    map[int64][]messenger.ReportFile
+	bodies   map[string]fakeBody
+	filesErr error
+	released []int64
+}
+
+type fakeBody struct {
+	contentType string
+	data        string
+}
+
+func (f *fakeRemover) ReportFiles(_ context.Context, reportID int64) ([]messenger.ReportFile, error) {
+	return f.files[reportID], f.filesErr
+}
+
+func (f *fakeRemover) ReportFile(_ context.Context, reportID int64, n int) (*http.Response, error) {
+	b, ok := f.bodies[fmt.Sprintf("%d/%d", reportID, n)]
+	if !ok {
+		return nil, messenger.ErrNotVerified
+	}
+	h := http.Header{}
+	h.Set("Content-Type", b.contentType)
+	h.Set("Content-Length", fmt.Sprint(len(b.data)))
+	return &http.Response{StatusCode: http.StatusOK, Header: h, Body: io.NopCloser(strings.NewReader(b.data))}, nil
+}
+
+func (f *fakeRemover) ReleaseReportFiles(_ context.Context, reportID int64) (int64, error) {
+	f.released = append(f.released, reportID)
+	return int64(len(f.files[reportID])), nil
 }
 
 func (f *fakeRemover) RemoveMessage(_ context.Context, chatID, messageID int64, code, text string) (messenger.Removal, error) {

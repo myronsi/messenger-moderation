@@ -9,6 +9,7 @@ import { formatDateTime } from '@/shared/lib/time';
 import { Button } from '@/shared/ui/button';
 import { CopyView } from './ui/CopyView';
 import { DismissDialog } from './ui/DismissDialog';
+import { ReportFiles } from './ui/ReportFiles';
 import { decisionText, CONTENT_REASON_LABELS } from './model/labels';
 
 type Load<T> = { state: 'loading' } | { state: 'missing' } | { state: 'error' } | { state: 'ready'; value: T };
@@ -54,6 +55,8 @@ function ReportLine({ report, accountHref, reportHref }: ReportLineProps) {
     </li>
   );
 }
+
+const hasEncryptedFiles = (d: ContentReportDetail) => d.copy.messages?.some((m) => m.reported && m.encrypted && m.files.length > 0) ?? false;
 
 export function ContentReportPage({ id, api = contentApi, accountHref, reportHref, listHref, channelHref }: ContentReportPageProps) {
   const [load, setLoad] = useState<Load<ContentReportDetail>>({ state: 'loading' });
@@ -157,6 +160,14 @@ export function ContentReportPage({ id, api = contentApi, accountHref, reportHre
               </h2>
               <p className="text-xs text-muted-foreground">A copy taken when the report was sent. The chat itself is not available here.</p>
               <CopyView copy={load.value.copy} accountHref={accountHref} />
+              {load.value.kind === 'message' && (
+                <ReportFiles
+                  reportId={load.value.id}
+                  files={load.value.files ?? []}
+                  unavailable={load.value.files_unavailable ?? false}
+                  released={load.value.decision !== null && hasEncryptedFiles(load.value)}
+                />
+              )}
             </section>
             <aside className="flex flex-col gap-4">
               <section aria-labelledby="report-title" className="rounded-lg border bg-card p-4 text-sm">

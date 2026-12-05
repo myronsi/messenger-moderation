@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,11 +34,20 @@ var (
 	ErrInvalid     = errors.New("invalid request")
 	ErrNotFound    = errors.New("not found")
 	ErrUnavailable = errors.New("messenger is not connected")
+	ErrNotVerified = errors.New("the file could not be verified")
 	ReasonCodes    = []string{"spam", "scam", "harassment", "impersonation", "inappropriate_profile", "illegal", "other"}
 )
 
-type Remover interface {
+const (
+	MaxReportFiles = 10
+	FileVerified   = "verified"
+)
+
+type Messenger interface {
 	RemoveMessage(ctx context.Context, chatID, messageID int64, reasonCode, reasonText string) (messenger.Removal, error)
+	ReportFiles(ctx context.Context, reportID int64) ([]messenger.ReportFile, error)
+	ReportFile(ctx context.Context, reportID int64, n int) (*http.Response, error)
+	ReleaseReportFiles(ctx context.Context, reportID int64) (int64, error)
 }
 
 type Person struct {
@@ -74,8 +84,10 @@ type Summary struct {
 
 type Detail struct {
 	Summary
-	Copy   json.RawMessage `json:"copy"`
-	Others []Summary       `json:"other_reports"`
+	Copy             json.RawMessage        `json:"copy"`
+	Others           []Summary              `json:"other_reports"`
+	Files            []messenger.ReportFile `json:"files"`
+	FilesUnavailable bool                   `json:"files_unavailable"`
 }
 
 type copyShape struct {
@@ -146,18 +158,18 @@ func excerpt(raw []byte) (string, *string) {
 }
 
 type Service struct {
-	mod     *pgxpool.Pool
-	app     *pgxpool.Pool
-	remover Remover
-	log     *slog.Logger
-	now     func() time.Time
+	mod       *pgxpool.Pool
+	app       *pgxpool.Pool
+	messenger Messenger
+	log       *slog.Logger
+	now       func() time.Time
 }
 
-func NewService(mod, app *pgxpool.Pool, r Remover, log *slog.Logger) *Service {
+func NewService(mod, app *pgxpool.Pool, m Messenger, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{mod: mod, app: app, remover: r, log: log, now: time.Now}
+	return &Service{mod: mod, app: app, messenger: m, log: log, now: time.Now}
 }
 
 type itemKey struct{ chat, message int64 }
@@ -330,7 +342,89 @@ func (s *Service) Get(ctx context.Context, st staff.Staff, id int64) (Detail, er
 	if err := audit.Write(ctx, s.mod, audit.Entry{StaffID: &st.ID, Action: "content_report.viewed", TargetType: "content_report", TargetID: target(id)}); err != nil {
 		return Detail{}, fmt.Errorf("data access log: %w", err)
 	}
+	d.Files = []messenger.ReportFile{}
+	if d.Kind != "message" {
+		return d, nil
+	}
+	files, err := s.files(ctx, id)
+	switch {
+	case errors.Is(err, messenger.ErrNotFound):
+	case err != nil:
+		if !errors.Is(err, messenger.ErrNotConfigured) {
+			s.log.ErrorContext(ctx, "reported files could not be listed", "report_id", id, "error", err)
+		}
+		d.FilesUnavailable = true
+	default:
+		d.Files = files
+	}
 	return d, nil
+}
+
+func (s *Service) files(ctx context.Context, id int64) ([]messenger.ReportFile, error) {
+	if s.messenger == nil {
+		return nil, messenger.ErrNotConfigured
+	}
+	files, err := s.messenger.ReportFiles(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if files == nil {
+		files = []messenger.ReportFile{}
+	}
+	return files, nil
+}
+
+type OpenedFile struct {
+	File messenger.ReportFile
+	Resp *http.Response
+}
+
+func (s *Service) OpenFile(ctx context.Context, st staff.Staff, id int64, n int) (OpenedFile, error) {
+	if n < 0 || n >= MaxReportFiles {
+		return OpenedFile{}, ErrNotFound
+	}
+	files, err := s.files(ctx, id)
+	if err != nil {
+		return OpenedFile{}, s.messengerError(err)
+	}
+	i := slices.IndexFunc(files, func(f messenger.ReportFile) bool { return f.N == n })
+	if i < 0 {
+		return OpenedFile{}, fmt.Errorf("%w: no file %d on this report", ErrNotFound, n)
+	}
+	f := files[i]
+	if f.State != FileVerified {
+		return OpenedFile{}, ErrNotVerified
+	}
+	resp, err := s.messenger.ReportFile(ctx, id, n)
+	if errors.Is(err, messenger.ErrNotVerified) {
+		return OpenedFile{}, ErrNotVerified
+	}
+	if err != nil {
+		return OpenedFile{}, s.messengerError(err)
+	}
+	if err := audit.Write(ctx, s.mod, audit.Entry{
+		StaffID: &st.ID, Action: "content_report_file.viewed", TargetType: "content_report", TargetID: target(id),
+		Details: map[string]any{"n": n, "attachment_id": f.AttachmentID, "kind": f.Kind, "content_type": f.ContentType},
+	}); err != nil {
+		_ = resp.Body.Close()
+		return OpenedFile{}, fmt.Errorf("data access log: %w", err)
+	}
+	return OpenedFile{File: f, Resp: resp}, nil
+}
+
+func (s *Service) release(ctx context.Context, d Detail) {
+	if s.messenger == nil {
+		return
+	}
+	ids := []int64{d.ID}
+	for _, o := range d.Others {
+		ids = append(ids, o.ID)
+	}
+	for _, id := range ids {
+		if _, err := s.messenger.ReleaseReportFiles(ctx, id); err != nil && !errors.Is(err, messenger.ErrNotFound) && !errors.Is(err, messenger.ErrNotConfigured) {
+			s.log.ErrorContext(ctx, "reported files could not be released", "report_id", id, "error", err)
+		}
+	}
 }
 
 type Reason struct {
@@ -401,10 +495,10 @@ func (s *Service) Remove(ctx context.Context, st staff.Staff, id int64, r Reason
 	if d.Kind != "message" {
 		return messenger.Removal{}, fmt.Errorf("%w: only reported messages can be removed", ErrInvalid)
 	}
-	if s.remover == nil {
+	if s.messenger == nil {
 		return messenger.Removal{}, ErrUnavailable
 	}
-	res, err := s.remover.RemoveMessage(ctx, d.ChatID, d.MessageID, r.Code, text)
+	res, err := s.messenger.RemoveMessage(ctx, d.ChatID, d.MessageID, r.Code, text)
 	if err != nil {
 		return messenger.Removal{}, s.messengerError(err)
 	}
@@ -421,6 +515,7 @@ func (s *Service) Remove(ctx context.Context, st staff.Staff, id int64, r Reason
 		s.log.ErrorContext(ctx, "message removed in Messenger but not recorded", "staff_id", st.ID, "report_id", id, "error", err)
 		return res, fmt.Errorf("the message was removed but the decision could not be recorded: %w", err)
 	}
+	s.release(ctx, d)
 	return res, nil
 }
 
@@ -437,8 +532,12 @@ func (s *Service) Dismiss(ctx context.Context, st staff.Staff, id int64, note st
 	if note != "" {
 		text = &note
 	}
-	return s.decide(ctx, st, d, ActionNone, nil, text, audit.Entry{
+	if err := s.decide(ctx, st, d, ActionNone, nil, text, audit.Entry{
 		Action: "content_report.dismissed", TargetType: "content_report", TargetID: target(id),
 		Details: map[string]any{"chat_id": target(d.ChatID), "message_id": target(d.MessageID), "kind": d.Kind, "note": note},
-	})
+	}); err != nil {
+		return err
+	}
+	s.release(ctx, d)
+	return nil
 }
