@@ -215,6 +215,8 @@ func TestListExcerptsForPollsContactsAndLocations(t *testing.T) {
 			"📍 https://www.openstreetmap.org/?mlat=1.5&mlon=2.5#map=16/1.5/2.5"},
 		{23, `"type":"contact","text":"👤 @dealer","contact":{"user_id":"3","name":"Drug Dealer","username":"dealer"}`, "👤 Drug Dealer"},
 		{24, `"type":"poll","text":"📊 From an older copy"`, "📊 From an older copy"},
+		{25, `"type":"text","text":"Buy pills","encrypted":true,"verified":true`, "Buy pills"},
+		{26, `"type":"text","text":null,"encrypted":true`, "🔒 Encrypted message"},
 	}
 	for _, c := range cases {
 		raw := fmt.Sprintf(`{"chat":{"id":"%d","type":"group","title":"Shop"},"messages":[
