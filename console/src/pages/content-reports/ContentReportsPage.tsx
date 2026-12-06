@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { contentApi, type ContentApi, type ContentReportSummary } from '@/shared/api/content';
 import { formatDateTime } from '@/shared/lib/time';
 import { Button } from '@/shared/ui/button';
-import { CONTENT_REASON_LABELS, decisionText } from './model/labels';
+import { CONTENT_REASON_LABELS, decisionText, kindLabel } from './model/labels';
 
 type Load<T> = { state: 'loading' } | { state: 'error' } | { state: 'ready'; value: T };
 type Tab = 'open' | 'decided';
@@ -65,7 +65,7 @@ export function ContentReportsPage({ api = contentApi, reportHref }: ContentRepo
             <li key={r.id} className="flex flex-col gap-1 rounded-lg border bg-card p-3 text-sm">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <Link to={reportHref(r.id)} className="font-medium hover:underline">
-                  {r.kind === 'group' ? 'Group' : 'Message'}: {CONTENT_REASON_LABELS[r.reason] ?? r.reason}
+                  {kindLabel(r.kind)}: {CONTENT_REASON_LABELS[r.reason] ?? r.reason}
                 </Link>
                 <span className="text-xs text-muted-foreground">
                   {r.reports_on_item} {r.reports_on_item === 1 ? 'report' : 'reports'} · {formatDateTime(r.created_at)}

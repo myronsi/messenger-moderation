@@ -1,7 +1,7 @@
 import { api } from './client';
 import type { Reason } from './decisions';
 
-export type ContentReportKind = 'message' | 'group';
+export type ContentReportKind = 'message' | 'group' | 'request';
 export type ContentReportReason = 'spam' | 'scam' | 'harassment' | 'impersonation' | 'inappropriate_profile' | 'illegal' | 'other';
 
 export interface ContentPerson {
@@ -95,6 +95,7 @@ export interface ContentCopy {
   chat: { id: string; type: string; title?: string | null };
   messages?: CopiedMessage[];
   group?: CopiedGroup;
+  request?: { id: string; reserved_chat_id?: string | null };
 }
 
 export type ReportFileState = 'checking' | 'verified' | 'failed';
