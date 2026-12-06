@@ -10,7 +10,7 @@ import { Button } from '@/shared/ui/button';
 import { CopyView } from './ui/CopyView';
 import { DismissDialog } from './ui/DismissDialog';
 import { ReportFiles } from './ui/ReportFiles';
-import { decisionText, CONTENT_REASON_LABELS } from './model/labels';
+import { decisionText, kindLabel, CONTENT_REASON_LABELS } from './model/labels';
 
 type Load<T> = { state: 'loading' } | { state: 'missing' } | { state: 'error' } | { state: 'ready'; value: T };
 
@@ -55,6 +55,12 @@ function ReportLine({ report, accountHref, reportHref }: ReportLineProps) {
     </li>
   );
 }
+
+const COPY_TITLES: Record<string, string> = {
+  message: 'Messages as the reporter saw them',
+  group: 'Group at the time of the report',
+  request: 'Message request as the reporter saw it',
+};
 
 const hasEncryptedFiles = (d: ContentReportDetail) => d.copy.messages?.some((m) => m.reported && m.encrypted && m.files.length > 0) ?? false;
 
@@ -109,7 +115,7 @@ export function ContentReportPage({ id, api = contentApi, accountHref, reportHre
           <header className="flex flex-col gap-3 rounded-lg border bg-card p-4 sm:flex-row sm:items-start sm:justify-between">
             <div className="min-w-0">
               <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                {load.value.kind === 'group' ? 'Reported group' : 'Reported message'}
+                Reported {kindLabel(load.value.kind).toLowerCase()}
                 {load.value.chat_title && ` · ${load.value.chat_title}`}
               </p>
               <h1 className="text-xl font-semibold">{CONTENT_REASON_LABELS[load.value.reason] ?? load.value.reason}</h1>
@@ -156,9 +162,13 @@ export function ContentReportPage({ id, api = contentApi, accountHref, reportHre
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
             <section aria-labelledby="copy-title" className="flex flex-col gap-2">
               <h2 id="copy-title" className="font-semibold">
-                {load.value.kind === 'group' ? 'Group at the time of the report' : 'Messages as the reporter saw them'}
+                {COPY_TITLES[load.value.kind] ?? COPY_TITLES.message}
               </h2>
-              <p className="text-xs text-muted-foreground">A copy taken when the report was sent. The chat itself is not available here.</p>
+              <p className="text-xs text-muted-foreground">
+                {load.value.kind === 'request'
+                  ? 'A copy taken when the report was sent. The request asked the reporter to start a chat; they had not accepted it.'
+                  : 'A copy taken when the report was sent. The chat itself is not available here.'}
+              </p>
               <CopyView copy={load.value.copy} accountHref={accountHref} />
               {load.value.kind === 'message' && (
                 <ReportFiles

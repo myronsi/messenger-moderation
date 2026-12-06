@@ -125,7 +125,7 @@ CREATE TABLE emoji_pack_reports (
 CREATE TABLE content_reports (
     id           BIGSERIAL    PRIMARY KEY,
     reporter_id  BIGINT       REFERENCES users (id) ON DELETE SET NULL,
-    kind         TEXT         NOT NULL CHECK (kind IN ('message', 'group')),
+    kind         TEXT         NOT NULL CHECK (kind IN ('message', 'group', 'request')),
     chat_id      BIGINT       NOT NULL,
     message_id   BIGINT       NOT NULL DEFAULT 0,
     target_id    BIGINT       REFERENCES users (id) ON DELETE SET NULL,
@@ -136,6 +136,7 @@ CREATE TABLE content_reports (
     updated_at   TIMESTAMPTZ  NOT NULL DEFAULT now(),
     withdrawn_at TIMESTAMPTZ,
     CHECK ((kind = 'group') = (message_id = 0)),
+    CHECK (kind <> 'request' OR chat_id = 0),
     CHECK (reason <> 'illegal' OR char_length(btrim(coalesce(note, ''))) > 0)
 );
 

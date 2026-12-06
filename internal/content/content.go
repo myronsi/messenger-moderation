@@ -413,7 +413,7 @@ func (s *Service) OpenFile(ctx context.Context, st staff.Staff, id int64, n int)
 }
 
 func (s *Service) release(ctx context.Context, d Detail) {
-	if s.messenger == nil {
+	if s.messenger == nil || d.Kind != "message" {
 		return
 	}
 	ids := []int64{d.ID}
