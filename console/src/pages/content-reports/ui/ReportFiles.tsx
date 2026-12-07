@@ -77,9 +77,10 @@ export interface ReportFilesProps {
   files: ReportFile[];
   unavailable: boolean;
   released: boolean;
+  releasePending?: boolean;
 }
 
-export function ReportFiles({ reportId, files, unavailable, released }: ReportFilesProps) {
+export function ReportFiles({ reportId, files, unavailable, released, releasePending = false }: ReportFilesProps) {
   if (!unavailable && files.length === 0 && !released) return null;
   return (
     <section aria-labelledby="files-title" className="flex flex-col gap-2">
@@ -93,6 +94,11 @@ export function ReportFiles({ reportId, files, unavailable, released }: ReportFi
       )}
       {!unavailable && files.length === 0 && released && (
         <p className="text-sm text-muted-foreground">The files were released after the decision and are no longer kept.</p>
+      )}
+      {releasePending && (
+        <p role="status" className="text-sm text-destructive">
+          The report is decided, but Messenger did not release these files yet. Opening the report tries again.
+        </p>
       )}
       {files.length > 0 && (
         <>

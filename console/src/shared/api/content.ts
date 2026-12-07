@@ -116,6 +116,7 @@ export interface ContentReportDetail extends ContentReportSummary {
   other_reports: ContentReportSummary[];
   files?: ReportFile[];
   files_unavailable?: boolean;
+  release_pending?: boolean;
 }
 
 export interface RemovalResult {

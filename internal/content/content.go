@@ -88,6 +88,7 @@ type Detail struct {
 	Others           []Summary              `json:"other_reports"`
 	Files            []messenger.ReportFile `json:"files"`
 	FilesUnavailable bool                   `json:"files_unavailable"`
+	ReleasePending   bool                   `json:"release_pending"`
 }
 
 type copyShape struct {
@@ -356,6 +357,13 @@ func (s *Service) Get(ctx context.Context, st staff.Staff, id int64) (Detail, er
 		d.FilesUnavailable = true
 	default:
 		d.Files = files
+		if d.Decision != nil && len(files) > 0 {
+			if s.releaseOne(ctx, id) {
+				d.Files = []messenger.ReportFile{}
+			} else {
+				d.ReleasePending = true
+			}
+		}
 	}
 	return d, nil
 }
@@ -421,10 +429,17 @@ func (s *Service) release(ctx context.Context, d Detail) {
 		ids = append(ids, o.ID)
 	}
 	for _, id := range ids {
-		if _, err := s.messenger.ReleaseReportFiles(ctx, id); err != nil && !errors.Is(err, messenger.ErrNotFound) && !errors.Is(err, messenger.ErrNotConfigured) {
-			s.log.ErrorContext(ctx, "reported files could not be released", "report_id", id, "error", err)
-		}
+		s.releaseOne(ctx, id)
 	}
+}
+
+func (s *Service) releaseOne(ctx context.Context, id int64) bool {
+	_, err := s.messenger.ReleaseReportFiles(ctx, id)
+	if err == nil || errors.Is(err, messenger.ErrNotFound) || errors.Is(err, messenger.ErrNotConfigured) {
+		return true
+	}
+	s.log.ErrorContext(ctx, "reported files could not be released", "report_id", id, "error", err)
+	return false
 }
 
 type Reason struct {

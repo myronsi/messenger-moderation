@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/myronsi/messenger-moderation/internal/messenger"
 )
@@ -123,5 +124,51 @@ func TestDecisionsReleaseTheFilesOfEveryReportOnTheItem(t *testing.T) {
 	}
 	if len(e.remover.released) != 0 {
 		t.Fatalf("a failed removal released files: %v", e.remover.released)
+	}
+}
+
+func TestReportedFileStreamHasADeadline(t *testing.T) {
+	e := newEnv(t)
+	e.withFiles()
+	if rec := e.do(e.moderator, http.MethodGet, "/api/content-reports/10/files/0", ""); rec.Code != http.StatusOK {
+		t.Fatalf("image: %d %s", rec.Code, rec.Body)
+	}
+	if e.remover.deadline <= 0 || e.remover.deadline > 10*time.Minute {
+		t.Fatalf("the upstream stream runs without a deadline: %v", e.remover.deadline)
+	}
+}
+
+func TestDecidedReportRetriesAFailedRelease(t *testing.T) {
+	e := newEnv(t)
+	e.withFiles()
+	e.remover.releaseErr = errors.New("connection refused")
+	if rec := e.do(e.moderator, http.MethodPost, "/api/content-reports/10/dismiss", `{"note":""}`); rec.Code != http.StatusNoContent {
+		t.Fatalf("dismiss: %d %s", rec.Code, rec.Body)
+	}
+	var d struct {
+		Files          []json.RawMessage `json:"files"`
+		ReleasePending bool              `json:"release_pending"`
+	}
+	e.remover.released = nil
+	rec := e.do(e.moderator, http.MethodGet, "/api/content-reports/10", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%d %s %v", rec.Code, rec.Body, err)
+	}
+	if !d.ReleasePending || len(d.Files) != 4 || !slices.Equal(e.remover.released, []int64{10}) {
+		t.Fatalf("still failing: pending %v, %d files, released %v", d.ReleasePending, len(d.Files), e.remover.released)
+	}
+
+	e.remover.releaseErr = nil
+	e.remover.released = nil
+	rec = e.do(e.moderator, http.MethodGet, "/api/content-reports/10", "")
+	d.Files, d.ReleasePending = nil, false
+	if err := json.Unmarshal(rec.Body.Bytes(), &d); err != nil || d.ReleasePending || len(d.Files) != 0 || !slices.Equal(e.remover.released, []int64{10}) {
+		t.Fatalf("retry on open: pending %v, %d files, released %v, %v", d.ReleasePending, len(d.Files), e.remover.released, err)
+	}
+
+	e.remover.released = nil
+	rec = e.do(e.moderator, http.MethodGet, "/api/content-reports/12", "")
+	if rec.Code == http.StatusOK && len(e.remover.released) != 0 {
+		t.Fatalf("an undecided report released files: %v", e.remover.released)
 	}
 }

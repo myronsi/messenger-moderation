@@ -1,6 +1,7 @@
 package content
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -71,7 +72,9 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
 		httpserver.WriteError(w, http.StatusNotFound, "not_found", "no file with this number")
 		return
 	}
-	opened, err := h.svc.OpenFile(r.Context(), current(r), id, n)
+	ctx, cancel := context.WithTimeout(r.Context(), fileWriteTime)
+	defer cancel()
+	opened, err := h.svc.OpenFile(ctx, current(r), id, n)
 	if errors.Is(err, ErrNotVerified) {
 		httpserver.WriteError(w, http.StatusConflict, "not_verified", "the file could not be verified and is not shown")
 		return
@@ -88,7 +91,7 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fileWriteTime))
 	w.WriteHeader(http.StatusOK)
 	if _, err := io.Copy(w, opened.Resp.Body); err != nil {
-		h.log.WarnContext(r.Context(), "reported file stream stopped", "report_id", id, "n", n, "error", err)
+		h.log.WarnContext(ctx, "reported file stream stopped", "report_id", id, "n", n, "error", err)
 	}
 }
 
