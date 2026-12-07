@@ -176,6 +176,7 @@ export function ContentReportPage({ id, api = contentApi, accountHref, reportHre
                   files={load.value.files ?? []}
                   unavailable={load.value.files_unavailable ?? false}
                   released={load.value.decision !== null && hasEncryptedFiles(load.value)}
+                  releasePending={load.value.release_pending ?? false}
                 />
               )}
             </section>

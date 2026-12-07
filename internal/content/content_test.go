@@ -33,12 +33,14 @@ type removal struct {
 }
 
 type fakeRemover struct {
-	calls    []removal
-	err      error
-	files    map[int64][]messenger.ReportFile
-	bodies   map[string]fakeBody
-	filesErr error
-	released []int64
+	calls      []removal
+	err        error
+	files      map[int64][]messenger.ReportFile
+	bodies     map[string]fakeBody
+	filesErr   error
+	released   []int64
+	releaseErr error
+	deadline   time.Duration
 }
 
 type fakeBody struct {
@@ -50,7 +52,10 @@ func (f *fakeRemover) ReportFiles(_ context.Context, reportID int64) ([]messenge
 	return f.files[reportID], f.filesErr
 }
 
-func (f *fakeRemover) ReportFile(_ context.Context, reportID int64, n int) (*http.Response, error) {
+func (f *fakeRemover) ReportFile(ctx context.Context, reportID int64, n int) (*http.Response, error) {
+	if d, ok := ctx.Deadline(); ok {
+		f.deadline = time.Until(d)
+	}
 	b, ok := f.bodies[fmt.Sprintf("%d/%d", reportID, n)]
 	if !ok {
 		return nil, messenger.ErrNotVerified
@@ -63,6 +68,9 @@ func (f *fakeRemover) ReportFile(_ context.Context, reportID int64, n int) (*htt
 
 func (f *fakeRemover) ReleaseReportFiles(_ context.Context, reportID int64) (int64, error) {
 	f.released = append(f.released, reportID)
+	if f.releaseErr != nil {
+		return 0, f.releaseErr
+	}
 	return int64(len(f.files[reportID])), nil
 }
 
