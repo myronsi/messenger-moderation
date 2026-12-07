@@ -157,12 +157,13 @@ func (c *Client) ReportFiles(ctx context.Context, reportID int64) ([]ReportFile,
 	return out.Files, err
 }
 
-func (c *Client) ReportFile(ctx context.Context, reportID int64, n int) (*http.Response, error) {
-	resp, err := c.stream(ctx, reportFiles(reportID)+"/"+strconv.Itoa(n))
+func (c *Client) ReportFile(ctx context.Context, reportID int64, n int, byteRange string) (*http.Response, error) {
+	resp, err := c.stream(ctx, reportFiles(reportID)+"/"+strconv.Itoa(n), byteRange)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode == http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusPartialContent, http.StatusRequestedRangeNotSatisfiable:
 		return resp, nil
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -264,7 +265,7 @@ func (c *Client) UnblockTag(ctx context.Context, tag string) (bool, error) {
 	return out.Removed, err
 }
 
-func (c *Client) stream(ctx context.Context, path string) (*http.Response, error) {
+func (c *Client) stream(ctx context.Context, path, byteRange string) (*http.Response, error) {
 	if c == nil || c.base == "" {
 		return nil, ErrNotConfigured
 	}
@@ -273,6 +274,9 @@ func (c *Client) stream(ctx context.Context, path string) (*http.Response, error
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
+	if byteRange != "" {
+		req.Header.Set("Range", byteRange)
+	}
 	streaming := *c.http
 	streaming.Timeout = 0
 	resp, err := streaming.Do(req)

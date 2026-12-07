@@ -126,6 +126,12 @@ func TestReportFiles(t *testing.T) {
 			_, _ = w.Write([]byte(`{"files":[{"n":0,"attachment_id":"a0","kind":"image","filename":"x.png","content_type":"image/png","size":3,"state":"verified","checked_at":null}]}`))
 		case "GET /internal/v1/content-reports/10/files/0":
 			w.Header().Set("Content-Type", "image/png")
+			if r.Header.Get("Range") == "bytes=1-" {
+				w.Header().Set("Content-Range", "bytes 1-2/3")
+				w.WriteHeader(http.StatusPartialContent)
+				_, _ = w.Write([]byte("ng"))
+				return
+			}
 			_, _ = w.Write([]byte("png"))
 		case "GET /internal/v1/content-reports/10/files/1":
 			w.WriteHeader(http.StatusConflict)
@@ -144,7 +150,7 @@ func TestReportFiles(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0].State != "verified" || files[0].ContentType != "image/png" {
 		t.Fatalf("files %+v %v", files, err)
 	}
-	resp, err := c.ReportFile(ctx, 10, 0)
+	resp, err := c.ReportFile(ctx, 10, 0, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +159,16 @@ func TestReportFiles(t *testing.T) {
 	if string(body) != "png" {
 		t.Fatalf("body %q", body)
 	}
-	unverified, err := c.ReportFile(ctx, 10, 1)
+	part, err := c.ReportFile(ctx, 10, 0, "bytes=1-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(part.Body)
+	_ = part.Body.Close()
+	if part.StatusCode != http.StatusPartialContent || string(body) != "ng" || part.Header.Get("Content-Range") != "bytes 1-2/3" {
+		t.Fatalf("range: %d %q %v", part.StatusCode, body, part.Header)
+	}
+	unverified, err := c.ReportFile(ctx, 10, 1, "")
 	if unverified != nil {
 		_ = unverified.Body.Close()
 	}
@@ -166,7 +181,7 @@ func TestReportFiles(t *testing.T) {
 	if n, err := c.ReleaseReportFiles(ctx, 10); err != nil || n != 1 || !released {
 		t.Fatalf("release %d %v", n, err)
 	}
-	unconfigured, err := messenger.New("", "", nil).ReportFile(ctx, 10, 0)
+	unconfigured, err := messenger.New("", "", nil).ReportFile(ctx, 10, 0, "")
 	if unconfigured != nil {
 		_ = unconfigured.Body.Close()
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,7 +47,7 @@ const (
 type Messenger interface {
 	RemoveMessage(ctx context.Context, chatID, messageID int64, reasonCode, reasonText string) (messenger.Removal, error)
 	ReportFiles(ctx context.Context, reportID int64) ([]messenger.ReportFile, error)
-	ReportFile(ctx context.Context, reportID int64, n int) (*http.Response, error)
+	ReportFile(ctx context.Context, reportID int64, n int, byteRange string) (*http.Response, error)
 	ReleaseReportFiles(ctx context.Context, reportID int64) (int64, error)
 }
 
@@ -382,12 +383,16 @@ func (s *Service) files(ctx context.Context, id int64) ([]messenger.ReportFile, 
 	return files, nil
 }
 
+const FileViewWindow = 10 * time.Minute
+
+var singleByteRange = regexp.MustCompile(`^bytes=(\d{1,19}-\d{0,19}|-\d{1,19})$`)
+
 type OpenedFile struct {
 	File messenger.ReportFile
 	Resp *http.Response
 }
 
-func (s *Service) OpenFile(ctx context.Context, st staff.Staff, id int64, n int) (OpenedFile, error) {
+func (s *Service) OpenFile(ctx context.Context, st staff.Staff, id int64, n int, byteRange string) (OpenedFile, error) {
 	if n < 0 || n >= MaxReportFiles {
 		return OpenedFile{}, ErrNotFound
 	}
@@ -403,17 +408,20 @@ func (s *Service) OpenFile(ctx context.Context, st staff.Staff, id int64, n int)
 	if f.State != FileVerified {
 		return OpenedFile{}, ErrNotVerified
 	}
-	resp, err := s.messenger.ReportFile(ctx, id, n)
+	if !singleByteRange.MatchString(byteRange) {
+		byteRange = ""
+	}
+	resp, err := s.messenger.ReportFile(ctx, id, n, byteRange)
 	if errors.Is(err, messenger.ErrNotVerified) {
 		return OpenedFile{}, ErrNotVerified
 	}
 	if err != nil {
 		return OpenedFile{}, s.messengerError(err)
 	}
-	if err := audit.Write(ctx, s.mod, audit.Entry{
+	if err := audit.WriteUnlessRecent(ctx, s.mod, audit.Entry{
 		StaffID: &st.ID, Action: "content_report_file.viewed", TargetType: "content_report", TargetID: target(id),
 		Details: map[string]any{"n": n, "attachment_id": f.AttachmentID, "kind": f.Kind, "content_type": f.ContentType},
-	}); err != nil {
+	}, "n", FileViewWindow); err != nil {
 		_ = resp.Body.Close()
 		return OpenedFile{}, fmt.Errorf("data access log: %w", err)
 	}

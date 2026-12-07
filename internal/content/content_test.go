@@ -41,6 +41,7 @@ type fakeRemover struct {
 	released   []int64
 	releaseErr error
 	deadline   time.Duration
+	ranges     []string
 }
 
 type fakeBody struct {
@@ -52,7 +53,8 @@ func (f *fakeRemover) ReportFiles(_ context.Context, reportID int64) ([]messenge
 	return f.files[reportID], f.filesErr
 }
 
-func (f *fakeRemover) ReportFile(ctx context.Context, reportID int64, n int) (*http.Response, error) {
+func (f *fakeRemover) ReportFile(ctx context.Context, reportID int64, n int, byteRange string) (*http.Response, error) {
+	f.ranges = append(f.ranges, byteRange)
 	if d, ok := ctx.Deadline(); ok {
 		f.deadline = time.Until(d)
 	}
@@ -62,6 +64,17 @@ func (f *fakeRemover) ReportFile(ctx context.Context, reportID int64, n int) (*h
 	}
 	h := http.Header{}
 	h.Set("Content-Type", b.contentType)
+	h.Set("Accept-Ranges", "bytes")
+	var from int
+	if _, err := fmt.Sscanf(byteRange, "bytes=%d-", &from); err == nil {
+		if from >= len(b.data) {
+			h.Set("Content-Range", fmt.Sprintf("bytes */%d", len(b.data)))
+			return &http.Response{StatusCode: http.StatusRequestedRangeNotSatisfiable, Header: h, Body: io.NopCloser(strings.NewReader(""))}, nil
+		}
+		h.Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", from, len(b.data)-1, len(b.data)))
+		h.Set("Content-Length", fmt.Sprint(len(b.data)-from))
+		return &http.Response{StatusCode: http.StatusPartialContent, Header: h, Body: io.NopCloser(strings.NewReader(b.data[from:]))}, nil
+	}
 	h.Set("Content-Length", fmt.Sprint(len(b.data)))
 	return &http.Response{StatusCode: http.StatusOK, Header: h, Body: io.NopCloser(strings.NewReader(b.data))}, nil
 }
@@ -147,10 +160,13 @@ func (e *env) exec(sql string, args ...any) {
 	}
 }
 
-func (e *env) do(cookie *http.Cookie, method, target, body string) *httptest.ResponseRecorder {
+func (e *env) do(cookie *http.Cookie, method, target, body string, headers ...string) *httptest.ResponseRecorder {
 	e.t.Helper()
 	req := httptest.NewRequest(method, target, strings.NewReader(body))
 	req.Header.Set("Origin", origin)
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}

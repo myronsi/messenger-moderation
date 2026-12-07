@@ -1,6 +1,7 @@
 package content_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -170,5 +171,51 @@ func TestDecidedReportRetriesAFailedRelease(t *testing.T) {
 	rec = e.do(e.moderator, http.MethodGet, "/api/content-reports/12", "")
 	if rec.Code == http.StatusOK && len(e.remover.released) != 0 {
 		t.Fatalf("an undecided report released files: %v", e.remover.released)
+	}
+}
+
+func TestReportedFileRangesAreRelayedAndViewsLoggedOnce(t *testing.T) {
+	e := newEnv(t)
+	e.withFiles()
+	e.remover.bodies["10/0"] = fakeBody{"video/mp4", "0123456789"}
+	whole := e.do(e.moderator, http.MethodGet, "/api/content-reports/10/files/0", "")
+	if whole.Code != http.StatusOK || whole.Body.String() != "0123456789" || whole.Header().Get("Accept-Ranges") != "bytes" {
+		t.Fatalf("whole: %d %v %q", whole.Code, whole.Header(), whole.Body)
+	}
+	part := e.do(e.moderator, http.MethodGet, "/api/content-reports/10/files/0", "", "Range", "bytes=4-")
+	h := part.Header()
+	if part.Code != http.StatusPartialContent || part.Body.String() != "456789" || h.Get("Content-Range") != "bytes 4-9/10" ||
+		h.Get("Content-Length") != "6" || h.Get("Cache-Control") != "no-store" || h.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("range: %d %v %q", part.Code, h, part.Body)
+	}
+	past := e.do(e.moderator, http.MethodGet, "/api/content-reports/10/files/0", "", "Range", "bytes=40-")
+	if past.Code != http.StatusRequestedRangeNotSatisfiable || past.Header().Get("Content-Range") != "bytes */10" || past.Body.Len() != 0 {
+		t.Fatalf("range past the end: %d %v %q", past.Code, past.Header(), past.Body)
+	}
+	if odd := e.do(e.moderator, http.MethodGet, "/api/content-reports/10/files/0", "", "Range", "bytes=0-1,4-5"); odd.Code != http.StatusOK {
+		t.Fatalf("multiple ranges: %d", odd.Code)
+	}
+	if !slices.Equal(e.remover.ranges, []string{"", "bytes=4-", "bytes=40-", ""}) {
+		t.Fatalf("ranges sent to Messenger: %q", e.remover.ranges)
+	}
+	if logged := e.audit("content_report_file.viewed"); len(logged) != 1 || logged[0]["n"] != float64(0) {
+		t.Fatalf("four requests for one file logged %d views: %v", len(logged), logged)
+	}
+	e.do(e.moderator, http.MethodGet, "/api/content-reports/10/files/1", "")
+	if logged := e.audit("content_report_file.viewed"); len(logged) != 2 || logged[1]["n"] != float64(1) {
+		t.Fatalf("another file of the report: %v", logged)
+	}
+	if _, err := e.mod.Exec(context.Background(), `ALTER TABLE audit_log DISABLE TRIGGER audit_log_guard`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.mod.Exec(context.Background(), `UPDATE audit_log SET created_at = now() - interval '11 minutes' WHERE action = 'content_report_file.viewed'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.mod.Exec(context.Background(), `ALTER TABLE audit_log ENABLE TRIGGER audit_log_guard`); err != nil {
+		t.Fatal(err)
+	}
+	e.do(e.moderator, http.MethodGet, "/api/content-reports/10/files/0", "", "Range", "bytes=2-")
+	if logged := e.audit("content_report_file.viewed"); len(logged) != 3 {
+		t.Fatalf("a view after the window was not logged: %v", logged)
 	}
 }

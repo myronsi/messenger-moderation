@@ -74,7 +74,7 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), fileWriteTime)
 	defer cancel()
-	opened, err := h.svc.OpenFile(ctx, current(r), id, n)
+	opened, err := h.svc.OpenFile(ctx, current(r), id, n, r.Header.Get("Range"))
 	if errors.Is(err, ErrNotVerified) {
 		httpserver.WriteError(w, http.StatusConflict, "not_verified", "the file could not be verified and is not shown")
 		return
@@ -85,11 +85,18 @@ func (h *Handler) file(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = opened.Resp.Body.Close() }()
 	fileHeaders(w.Header(), opened.File, opened.Resp.Header.Get("Content-Type"))
-	if n := opened.Resp.Header.Get("Content-Length"); n != "" {
-		w.Header().Set("Content-Length", n)
+	for _, name := range []string{"Content-Length", "Content-Range", "Accept-Ranges"} {
+		if v := opened.Resp.Header.Get(name); v != "" {
+			w.Header().Set(name, v)
+		}
+	}
+	if opened.Resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		w.Header().Del("Content-Length")
+		w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+		return
 	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(fileWriteTime))
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(opened.Resp.StatusCode)
 	if _, err := io.Copy(w, opened.Resp.Body); err != nil {
 		h.log.WarnContext(ctx, "reported file stream stopped", "report_id", id, "n", n, "error", err)
 	}
