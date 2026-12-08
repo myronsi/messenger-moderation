@@ -88,7 +88,12 @@ function MessageRow({ message, accountHref }: { message: CopiedMessage; accountH
   ) : (
     <span className="font-medium">{message.sender_name || 'System'}</span>
   );
-  const structured = message.poll || message.location || message.contact;
+  const unverified = message.encrypted && !message.verified;
+  const poll = unverified ? null : message.poll;
+  const location = unverified ? null : message.location;
+  const contact = unverified ? null : message.contact;
+  const text = unverified ? null : message.text;
+  const structured = poll || location || contact;
   return (
     <li
       data-testid={message.reported ? 'reported-message' : 'context-message'}
@@ -119,11 +124,11 @@ function MessageRow({ message, accountHref }: { message: CopiedMessage; accountH
         )}
       </div>
       {message.forwarded_from_name && <p className="mt-1 text-xs italic">Forwarded from {message.forwarded_from_name}</p>}
-      {message.poll && <PollView poll={message.poll} />}
-      {message.location && <LocationView location={message.location} />}
-      {message.contact && <ContactView contact={message.contact} accountHref={accountHref} />}
-      {!structured && message.text && (
-        <p className={`mt-1 whitespace-pre-wrap break-words text-sm ${message.reported ? 'text-foreground' : ''}`}>{message.text}</p>
+      {poll && <PollView poll={poll} />}
+      {location && <LocationView location={location} />}
+      {contact && <ContactView contact={contact} accountHref={accountHref} />}
+      {!structured && text && (
+        <p className={`mt-1 whitespace-pre-wrap break-words text-sm ${message.reported ? 'text-foreground' : ''}`}>{text}</p>
       )}
       {message.files.length > 0 && (
         <ul aria-label="Files" className="mt-1 flex flex-col gap-0.5 text-xs">
@@ -135,9 +140,9 @@ function MessageRow({ message, accountHref }: { message: CopiedMessage; accountH
           ))}
         </ul>
       )}
-      {!structured && !message.text && message.files.length === 0 && (
+      {(unverified || (!structured && !text && message.files.length === 0)) && (
         <p className="mt-1 text-xs italic">
-          {message.encrypted ? 'Encrypted: the reporter did not send this text' : `No text (${message.type})`}
+          {message.encrypted ? 'Encrypted: no verified text in this report' : `No text (${message.type})`}
         </p>
       )}
     </li>
