@@ -271,6 +271,10 @@ func TestListExcerptsForPollsContactsAndLocations(t *testing.T) {
 		{24, `"type":"poll","text":"📊 From an older copy"`, "📊 From an older copy"},
 		{25, `"type":"text","text":"Buy pills","encrypted":true,"verified":true`, "Buy pills"},
 		{26, `"type":"text","text":null,"encrypted":true`, "🔒 Encrypted message"},
+		{27, `"type":"text","text":"Unchecked words","encrypted":true`, "🔒 Encrypted message"},
+		{28, `"type":"poll","text":"📊 Unchecked?","encrypted":true,"poll":{"question":"Unchecked?","options":[],
+			"multiple_answers":false,"anonymous":true,"quiz":false,"closed":false}`, "🔒 Encrypted message"},
+		{29, `"type":"file","text":"Unchecked caption","encrypted":true,"files":["photo.jpg"]`, "photo.jpg"},
 	}
 	for _, c := range cases {
 		raw := fmt.Sprintf(`{"chat":{"id":"%d","type":"group","title":"Shop"},"messages":[

@@ -144,7 +144,7 @@ describe('ContentReportPage', () => {
     expect(reported).toHaveTextContent('Encrypted');
     expect(reported).toHaveTextContent('Verified text');
     const [unverified, plain] = screen.getAllByTestId('context-message');
-    expect(unverified).toHaveTextContent('Encrypted: the reporter did not send this text');
+    expect(unverified).toHaveTextContent('Encrypted: no verified text in this report');
     expect(unverified).not.toHaveTextContent('Verified text');
     expect(unverified).not.toHaveTextContent('No text');
     expect(plain).toHaveTextContent('Plain hello');

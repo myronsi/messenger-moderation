@@ -120,16 +120,18 @@ type copiedMessage struct {
 }
 
 func (m copiedMessage) summary() string {
-	switch {
-	case m.Poll != nil && strings.TrimSpace(m.Poll.Question) != "":
-		return "📊 " + m.Poll.Question
-	case m.Location != nil && strings.TrimSpace(m.Location.Title) != "":
-		return "📍 " + m.Location.Title
-	case m.Contact != nil && strings.TrimSpace(m.Contact.Name) != "":
-		return "👤 " + m.Contact.Name
-	}
-	if m.Text != nil && *m.Text != "" {
-		return *m.Text
+	if !m.Encrypted || m.Verified {
+		switch {
+		case m.Poll != nil && strings.TrimSpace(m.Poll.Question) != "":
+			return "📊 " + m.Poll.Question
+		case m.Location != nil && strings.TrimSpace(m.Location.Title) != "":
+			return "📍 " + m.Location.Title
+		case m.Contact != nil && strings.TrimSpace(m.Contact.Name) != "":
+			return "👤 " + m.Contact.Name
+		}
+		if m.Text != nil && *m.Text != "" {
+			return *m.Text
+		}
 	}
 	if m.Encrypted && len(m.Files) == 0 {
 		return "🔒 Encrypted message"
